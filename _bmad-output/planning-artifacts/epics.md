@@ -89,7 +89,7 @@ From the architecture spine (AD-1…AD-13) and the explainer:
 - **Router:** `src/game/router.ts` is the sole URL writer. `replaceState` handles scroll changes, `pushState` opens Inspect, and Back closes it (AD-6).
 - **Motion:** CSS motion only under `[data-motion="on"]`; JS motion checks the store (AD-7).
 - **Tokens:** `src/styles/tokens.css` is the only file with hex colours, named as in DESIGN.md (AD-8).
-- **Hydration:** HUD `client:load`; the other islands `client:idle`/`client:visible`; Lighthouse CI budgets JS ≤100 KB gz and total ≤600 KB (AD-9).
+- **Hydration:** HUD `client:afterpaint` (custom: after load + paint, ≤1 s; decided in Story 2.5 to keep LCP <2 s); the other islands `client:idle`/`client:visible`; Lighthouse CI budgets JS ≤100 KB gz and total ≤600 KB (AD-9).
 - **CI:** `.github/workflows/ci.yml` on every PR runs `astro check` → `vitest run` → `astro build` → `python tools/fact_audit.py` → `linkinator dist` → `lhci autorun` (perf and a11y ≥0.9). Branch protection on `main` makes the check required and PR-only (AD-10).
 - **Fact audit contract** (AD-11):
   - Python ≥3.12, stdlib only.
@@ -485,7 +485,7 @@ So that I never have to scroll back or hunt for them.
 
 **Given** any screen after the Glance Card at ≥600 px
 **When** it is on screen
-**Then** a sticky top HUD island (`client:load`, inside an error boundary that renders `null`) shows:
+**Then** a sticky top HUD island (`client:afterpaint`, decided 2026-11-27 in place of `client:load` to keep LCP <2 s; inside an error boundary that renders `null`) shows:
 - left: the square-framed avatar + "SNEHA ISLAM"
 - right: **Résumé** (the only gold button), then Email, LinkedIn and GitHub stone icon buttons, then **⋯ More**, holding **Motion on/off** (UX-DR4)
 

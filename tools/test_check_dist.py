@@ -48,10 +48,14 @@ def next_built(head: str = "", body: str = "", analytics: str = ANALYTICS, motio
     return built(head=f"{motion}{head}", body=body, analytics=analytics, html_attrs=html_attrs)
 
 
-NEXT_BODY = (
-    '<main><section id="glance" data-next="character"><h1>N</h1></section>'
-    '<section id="character"></section><div id="track"></div></main>'
+SKIP = '<a class="skip-link" href="#main">Skip to content</a>'
+GLANCE = '<section id="glance" data-next="character"><h1>N</h1><a href="#character">Start</a></section>'
+HUD = (
+    '<astro-island client="afterpaint" component-url="/_astro/Hud.x.js"><header class="hud hud--hidden" inert="">'
+    '<a href="/r.pdf">R</a><button>More</button></header></astro-island>'
+    '<astro-island client="afterpaint" component-url="/_astro/TrackController.x.js"></astro-island>'
 )
+NEXT_BODY = f'{SKIP}{GLANCE}{HUD}<main id="main"><section id="character"></section><div id="track"></div></main>'
 NEXT = next_built(body=NEXT_BODY)
 
 
@@ -206,6 +210,80 @@ class CheckDistTest(unittest.TestCase):
     def test_next_no_h1_fails(self) -> None:
         nxt = next_built(body=NEXT_BODY.replace("<h1>N</h1>", ""))
         self.assertFails(self.problems(built(), nxt), "expected exactly one <h1>, found 0")
+
+    # --- rule 4: landmarks and focus order (Story 2.5) -----------------------------
+    def test_next_landmarks_pass(self) -> None:
+        self.assertEqual(check_dist.check_landmarks(check_dist.parse(NEXT), "next/index.html"), [])
+
+    def test_next_no_skip_link_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(SKIP, ""))
+        self.assertFails(self.problems(built(), nxt), 'the first focusable element must be <a class="skip-link" href="#main">, found <a href=\'#character\'>')
+
+    def test_next_skip_link_not_first_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(SKIP, f"<button>x</button>{SKIP}"))
+        self.assertFails(self.problems(built(), nxt), "the first focusable element must be")
+
+    def test_next_skip_link_wrong_target_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace('href="#main"', 'href="#track"'))
+        self.assertFails(self.problems(built(), nxt), "the first focusable element must be")
+
+    def test_next_unfocusable_before_skip_link_passes(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(SKIP, f'<div tabindex="-1"></div><a name="x"></a>{SKIP}'))
+        self.assertEqual(check_dist.check_next_page(nxt), [])
+
+    def test_next_tabindex_before_skip_link_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(SKIP, f'<div tabindex="0"></div>{SKIP}'))
+        self.assertFails(self.problems(built(), nxt), "the first focusable element must be")
+
+    def test_next_main_without_id_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace('<main id="main">', "<main>"))
+        self.assertFails(self.problems(built(), nxt), 'expected exactly one <main id="main">')
+
+    def test_next_two_mains_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY + "<main></main>")
+        self.assertFails(self.problems(built(), nxt), 'expected exactly one <main id="main">, found 2')
+
+    def test_next_glance_inside_main_fails(self) -> None:
+        body = f'{SKIP}<main id="main">{GLANCE}{HUD}<section id="character"></section><div id="track"></div></main>'
+        self.assertFails(self.problems(built(), next_built(body=body)), "#glance must come before <main>")
+
+    def test_next_character_outside_main_fails(self) -> None:
+        body = f'{SKIP}{GLANCE}<section id="character"></section>{HUD}<main id="main"><div id="track"></div></main>'
+        self.assertFails(self.problems(built(), next_built(body=body)), "#character must be inside <main>")
+
+    def test_next_no_hud_header_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(HUD, ""))
+        self.assertFails(self.problems(built(), nxt), "no HUD <header> between #glance and <main>")
+
+    def test_next_hud_island_client_load_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace('client="afterpaint" component-url="/_astro/Hud', 'client="load" component-url="/_astro/Hud'))
+        self.assertFails(self.problems(built(), nxt), "the HUD island must be client=\"afterpaint\", found 'load'")
+
+    def test_next_track_controller_client_load_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace('client="afterpaint" component-url="/_astro/Track', 'client="load" component-url="/_astro/Track'))
+        self.assertFails(self.problems(built(), nxt), "the TrackController island must be client=\"afterpaint\", found 'load'")
+
+    def test_next_no_track_controller_island_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(
+            '<astro-island client="afterpaint" component-url="/_astro/TrackController.x.js"></astro-island>', ""))
+        self.assertFails(self.problems(built(), nxt), "no TrackController <astro-island>")
+
+    def test_next_header_not_in_island_fails(self) -> None:
+        hud = '<header class="hud" inert=""></header><astro-island client="afterpaint" component-url="/_astro/TrackController.x.js"></astro-island>'
+        nxt = next_built(body=NEXT_BODY.replace(HUD, hud))
+        self.assertFails(self.problems(built(), nxt), "the HUD <header> is not inside an <astro-island>")
+
+    def test_next_header_after_closed_island_fails(self) -> None:
+        hud = (
+            '<astro-island client="afterpaint" component-url="/_astro/TrackController.x.js"></astro-island>'
+            '<header class="hud" inert=""></header>'
+        )
+        nxt = next_built(body=NEXT_BODY.replace(HUD, hud))
+        self.assertFails(self.problems(built(), nxt), "the HUD <header> is not inside an <astro-island>")
+
+    def test_next_hud_not_inert_fails(self) -> None:
+        nxt = next_built(body=NEXT_BODY.replace(' inert=""', ""))
+        self.assertFails(self.problems(built(), nxt), "must be server-rendered inert")
 
     # --- rule 5: motion preference ------------------------------------------------
     def test_next_motion_passes(self) -> None:

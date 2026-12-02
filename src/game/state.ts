@@ -1,7 +1,8 @@
 /**
  * The game-state store (AD-5): the single source of truth for game state, framework-free (nanostores).
  * Each piece of state is an atom with exactly one writer function; nothing else may `.set()` it.
- * Story 2.4: `motion`. Story 8.6 adds `sound` + `setSound` the same way (`fabline:sound`).
+ * Story 2.4: `motion`. Story 2.5: `glanceInView` (written only by TrackController) and `openOverlay`.
+ * Story 8.6 adds `sound` + `setSound` the same way (`fabline:sound`).
  *
  * `resolveMotion()` must resolve exactly like the blocking head script in `src/layouts/Game.astro`
  * (state.test.ts runs both against the same cases):
@@ -47,4 +48,30 @@ export function setMotion(value: Motion): void {
   } catch {
     // No document (SSR): the atom and storage still hold the value.
   }
+}
+
+/**
+ * Whether the Glance Card is (at least half) in view. Starts `true` so the HUD is hidden on first paint;
+ * `src/islands/TrackController.tsx` is its only caller.
+ */
+export const $glanceInView = atom<boolean>(true);
+
+/** The only writer of `$glanceInView`. */
+export function setGlanceInView(value: boolean): void {
+  $glanceInView.set(Boolean(value));
+}
+
+/** The overlay currently open (only the HUD's More menu in Epic 2), or null. */
+export type Overlay = 'more';
+export const $openOverlay = atom<Overlay | null>(null);
+
+/** Opens an overlay (one at a time); with `closeOverlay`, the only writers of `$openOverlay`. */
+export function openOverlay(name: Overlay): void {
+  if (name !== 'more') return;
+  $openOverlay.set(name);
+}
+
+/** Closes whichever overlay is open. */
+export function closeOverlay(): void {
+  $openOverlay.set(null);
 }
