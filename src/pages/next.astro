@@ -8,12 +8,15 @@
  * island (<header>) -> <main id="main"> (Character Card + #track). TrackController feeds `glanceInView`.
  * Both islands use `client:afterpaint` (src/lib/client-after-paint.ts), not `client:load`, to keep React
  * off the LCP path.
+ * Story 2.6: the title is profile.pageTitle, and `seo` (description, canonical, Open Graph, Twitter, favicons)
+ * is built from profile + Astro.site. `noindex` stays until the cutover.
  */
 import { getCollection, getEntry } from 'astro:content';
 import Game from '../layouts/Game.astro';
 import GlanceCard from '../components/GlanceCard.astro';
 import CharacterCard from '../components/CharacterCard.astro';
 import { sortCourses } from '../lib/coursework';
+import { buildSeo } from '../lib/seo';
 import Button from '../components/ui/Button.astro';
 import Pill from '../components/ui/Pill.astro';
 import Chip from '../components/ui/Chip.astro';
@@ -25,6 +28,8 @@ const profile = (await getEntry('profile', 'profile'))!.data;
 const quest = (await getEntry('quests', 'ai/communitech'))!.data;
 const characterScreen = (await getEntry('stations', 'character'))!.data;
 const courses = sortCourses((await getCollection('coursework')).map((entry) => entry.data));
+
+const seo = buildSeo(profile, Astro.site);
 
 const { email, linkedin, github, resume } = profile.contact;
 const hudUi = {
@@ -40,7 +45,7 @@ const hudUi = {
   opensInNewTab: ui.opensInNewTab,
 };
 ---
-<Game title={ui.gameTitle}>
+<Game title={profile.pageTitle} seo={seo}>
   <meta slot="head" name="robots" content="noindex">
   <a class="skip-link" href="#main">{ui.skipToContent}</a>
   <GlanceCard profile={profile} ui={ui} next="character" />

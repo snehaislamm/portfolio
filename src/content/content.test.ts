@@ -161,6 +161,15 @@ describe('stations', () => {
   });
 });
 
+describe('profile', () => {
+  it('meta description is at most 155 characters and sourced (Story 2.6)', () => {
+    const { text, source } = profile.profile.metaDescription;
+    expect(text.trim().length).toBeGreaterThan(0);
+    expect([...text].length, text).toBeLessThanOrEqual(155);
+    expect(source.trim().length).toBeGreaterThan(0);
+  });
+});
+
 describe('coursework', () => {
   it('is the 6 completed courses (D8)', () => {
     expect(coursework.map((c) => c.code)).toEqual(['NE 343', 'NE 344', 'NE 332', 'NE 333', 'NE 318', 'MSE 261']);

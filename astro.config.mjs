@@ -18,6 +18,8 @@ const afterPaintDirective = {
 
 // Static output only: no adapter, no server (AD-10, Epic 1).
 export default defineConfig({
+  // Absolute URLs for /next's canonical, Open Graph and Twitter tags (Story 2.6); changes no output by itself.
+  site: 'https://snehaislam.vercel.app',
   output: 'static',
   integrations: [react(), afterPaintDirective],
   vite: {
