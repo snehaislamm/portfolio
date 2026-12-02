@@ -20,6 +20,8 @@ python tools/fact_audit.py   # after a build: no invented numbers, names, course
 
 Files served as-is (the résumé PDF, character art) live in `public/`.
 
+The link-preview image (`public/og/sneha-og.jpg`) and the favicons are committed outputs of `tools/images.py`. To regenerate them (Pillow is its only dependency; CI never needs it): `pip install pillow; python tools/images.py` (pass `--source <path>` to use the full-resolution original illustration).
+
 ## CI quality gate
 
 Every pull request to `main` runs the `ci` job (`.github/workflows/ci.yml`). It fails on any of:

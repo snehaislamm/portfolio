@@ -47,6 +47,8 @@ export const profileSchema = z.strictObject({
   school: text,
   tagline: text,
   pageTitle: text,
+  /** <meta name="description"> and og/twitter description on /next (Story 2.6); <=155 characters. */
+  metaDescription: claim,
   portraitAlt: text,
   availability: z.strictObject({ short: text, line: text, source }),
   proofTiles: z.array(z.strictObject({ value: text, label: text, quest: questRef, source })).length(3),

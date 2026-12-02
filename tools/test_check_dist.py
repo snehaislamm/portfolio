@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -350,6 +352,171 @@ class CheckDistTest(unittest.TestCase):
         legacy = Path(__file__).resolve().parents[1] / "legacy" / "index.html"
         self.assertTrue(legacy.is_file())
         self.assertEqual(check_dist.main(["check_dist.py", str(legacy), "no-such-dist"]), 2)
+
+
+SITE = "https://snehaislam.vercel.app"
+SEO_DESC = "A short description."
+SEO_HEAD = (
+    "<title>Sneha Islam &mdash; Nano</title>"
+    '<meta name="robots" content="noindex">'
+    f'<meta name="description" content="{SEO_DESC}">'
+    f'<link rel="canonical" href="{SITE}/">'
+    '<meta property="og:type" content="website">'
+    '<meta property="og:site_name" content="Sneha Islam">'
+    '<meta property="og:title" content="Sneha Islam — Nano">'
+    f'<meta property="og:description" content="{SEO_DESC}">'
+    f'<meta property="og:url" content="{SITE}/">'
+    f'<meta property="og:image" content="{SITE}/og/sneha-og.jpg">'
+    '<meta property="og:image:width" content="1200">'
+    '<meta property="og:image:height" content="630">'
+    '<meta property="og:image:alt" content="Illustration">'
+    '<meta name="twitter:card" content="summary_large_image">'
+    '<meta name="twitter:title" content="Sneha Islam — Nano">'
+    f'<meta name="twitter:description" content="{SEO_DESC}">'
+    f'<meta name="twitter:image" content="{SITE}/og/sneha-og.jpg">'
+    '<meta name="twitter:image:alt" content="Illustration">'
+    '<link rel="icon" href="/favicon.png" sizes="32x32" type="image/png">'
+    '<link rel="apple-touch-icon" href="/apple-touch-icon.png">'
+)
+
+
+def seo_page(head: str = SEO_HEAD) -> str:
+    return f'<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">{head}</head><body></body></html>'
+
+
+def jpeg(width: int, height: int, pad: int = 0) -> bytes:
+    """A minimal JPEG header: SOI, an APP0 segment (padded by `pad` bytes), a progressive SOF2 frame, EOI."""
+
+    def seg(marker: int, body: bytes) -> bytes:
+        return b"\xff" + bytes([marker]) + (len(body) + 2).to_bytes(2, "big") + body
+
+    sof = b"\x08" + height.to_bytes(2, "big") + width.to_bytes(2, "big") + b"\x03" + b"\x01\x22\x00" * 3
+    out = b"\xff\xd8" + seg(0xE0, b"JFIF\x00" + b"\x00" * 9)
+    while pad > 0:  # a segment holds at most 65533 bytes
+        chunk = min(pad, 65000)
+        out += seg(0xE1, b"\x00" * chunk)
+        pad -= chunk
+    return out + seg(0xC2, sof) + b"\xff\xd9"
+
+
+def png(width: int, height: int) -> bytes:
+    """A minimal PNG header: signature and IHDR chunk."""
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + len(ihdr).to_bytes(4, "big") + b"IHDR" + ihdr + b"\x00" * 4
+
+
+class CheckSeoTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dist = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dist, ignore_errors=True)
+        (self.dist / "og").mkdir()
+        (self.dist / "og" / "sneha-og.jpg").write_bytes(jpeg(1200, 630))
+        (self.dist / "favicon.png").write_bytes(png(32, 32))
+        (self.dist / "apple-touch-icon.png").write_bytes(png(180, 180))
+        (self.dist / "favicon.ico").write_bytes(b"\x00\x00\x01\x00\x02\x00")
+
+    def seo(self, head: str = SEO_HEAD) -> list[str]:
+        return check_dist.check_seo(seo_page(head), self.dist)
+
+    def assertFails(self, problems: list[str], needle: str) -> None:
+        self.assertTrue(any(needle in p for p in problems), f"{needle!r} not in {problems}")
+
+    def test_good_page_passes(self) -> None:
+        self.assertEqual(self.seo(), [])
+
+    def test_jpeg_size_reads_sof(self) -> None:
+        self.assertEqual(check_dist.jpeg_size(jpeg(1200, 630)), (1200, 630))
+        self.assertEqual(check_dist.jpeg_size(jpeg(800, 600, pad=300)), (800, 600))
+        self.assertIsNone(check_dist.jpeg_size(b"\x89PNG\r\n\x1a\n"))
+        self.assertIsNone(check_dist.jpeg_size(b"\xff\xd8\xff\xd9"))
+
+    def test_missing_tag_fails_naming_it(self) -> None:
+        cases = {
+            '<meta name="twitter:card" content="summary_large_image">': '"twitter:card", found 0',
+            '<meta property="og:image:alt" content="Illustration">': '"og:image:alt", found 0',
+            '<meta property="og:site_name" content="Sneha Islam">': '"og:site_name", found 0',
+            '<meta property="og:type" content="website">': '"og:type", found 0',
+            f'<meta name="description" content="{SEO_DESC}">': '"description", found 0',
+            f'<link rel="canonical" href="{SITE}/">': 'rel="canonical">, found 0',
+            '<link rel="apple-touch-icon" href="/apple-touch-icon.png">': 'rel="apple-touch-icon"',
+            '<link rel="icon" href="/favicon.png" sizes="32x32" type="image/png">': 'href="/favicon.png"',
+            "<title>Sneha Islam &mdash; Nano</title>": "no non-empty <title>",
+        }
+        for tag, needle in cases.items():
+            with self.subTest(tag=tag):
+                self.assertFails(self.seo(SEO_HEAD.replace(tag, "")), needle)
+
+    def test_long_description_fails(self) -> None:
+        self.assertFails(self.seo(SEO_HEAD.replace(f'content="{SEO_DESC}"', f'content="{"x" * 156}"')), "156 characters")
+
+    def test_relative_url_fails(self) -> None:
+        head = SEO_HEAD.replace(f'content="{SITE}/og/sneha-og.jpg"', 'content="/og/sneha-og.jpg"', 1)
+        self.assertFails(self.seo(head), "\"og:image\" '/og/sneha-og.jpg' is not an absolute")
+        head = SEO_HEAD.replace(f'<link rel="canonical" href="{SITE}/">', '<link rel="canonical" href="/">')
+        self.assertFails(self.seo(head), "canonical href '/'")
+
+    def test_other_host_fails(self) -> None:
+        head = SEO_HEAD.replace(f'<meta property="og:url" content="{SITE}/">',
+                                f'<meta property="og:url" content="{SITE}.example.com/">')
+        self.assertFails(self.seo(head), '"og:url"')
+
+    def test_wrong_declared_dimensions_fail(self) -> None:
+        self.assertFails(self.seo(SEO_HEAD.replace('content="630"', 'content="600"')), "\"og:image:height\" is '600'")
+
+    def test_noindex_removed_fails(self) -> None:
+        self.assertFails(self.seo(SEO_HEAD.replace('<meta name="robots" content="noindex">', "")), "noindex")
+
+    def test_mismatched_og_title_fails(self) -> None:
+        head = SEO_HEAD.replace('<meta property="og:title" content="Sneha Islam — Nano">',
+                                '<meta property="og:title" content="The Fab Line">')
+        self.assertFails(self.seo(head), '"og:title" differs')
+
+    def test_wrong_jpeg_size_fails(self) -> None:
+        (self.dist / "og" / "sneha-og.jpg").write_bytes(jpeg(1200, 600))
+        self.assertFails(self.seo(), "is 1200x600, expected 1200x630")
+
+    def test_not_a_jpeg_fails(self) -> None:
+        (self.dist / "og" / "sneha-og.jpg").write_bytes(b"\x89PNG\r\n\x1a\n")
+        self.assertFails(self.seo(), "is not a JPEG")
+
+    def test_too_big_jpeg_fails(self) -> None:
+        (self.dist / "og" / "sneha-og.jpg").write_bytes(jpeg(1200, 630, pad=150 * 1024))
+        self.assertFails(self.seo(), "KB (max 150 KB)")
+
+    def test_missing_og_file_fails(self) -> None:
+        (self.dist / "og" / "sneha-og.jpg").unlink()
+        self.assertFails(self.seo(), "not found in dist")
+
+    def test_missing_favicon_fails(self) -> None:
+        (self.dist / "favicon.ico").unlink()
+        self.assertFails(self.seo(), "favicon.ico not found")
+
+    def test_wrong_size_favicon_png_fails(self) -> None:
+        (self.dist / "favicon.png").write_bytes(png(16, 16))
+        self.assertFails(self.seo(), "favicon.png is 16x16, expected 32x32")
+
+    def test_non_png_apple_touch_icon_fails(self) -> None:
+        (self.dist / "apple-touch-icon.png").write_bytes(b"\xff\xd8\xff\xe0 not a png at all....")
+        self.assertFails(self.seo(), "apple-touch-icon.png is not a PNG")
+
+    def test_non_ico_favicon_fails(self) -> None:
+        (self.dist / "favicon.ico").write_bytes(png(32, 32))
+        self.assertFails(self.seo(), "favicon.ico is not an ICO file")
+
+    def test_png_size_reads_ihdr(self) -> None:
+        self.assertEqual(check_dist.png_size(png(180, 180)), (180, 180))
+        self.assertIsNone(check_dist.png_size(b"x"))
+
+    def test_legacy_page_with_preview_tags_fails(self) -> None:
+        self.assertEqual(check_dist.check_no_seo(built()), [])
+        self.assertFails(check_dist.check_no_seo(seo_page()), "legacy page gained link-preview tags")
+
+    def test_check_runs_seo_only_with_dist(self) -> None:
+        pages = {"index.html": built(), "next/index.html": NEXT}
+        self.assertEqual(check_dist.check(LEGACY, pages), [])
+        self.assertFails(check_dist.check(LEGACY, pages, dist=self.dist), '"description", found 0')
+        seo_next = NEXT.replace("<title>T</title>", SEO_HEAD)
+        self.assertEqual(check_dist.check(LEGACY, {"index.html": built(), "next/index.html": seo_next}, dist=self.dist), [])
 
 
 if __name__ == "__main__":

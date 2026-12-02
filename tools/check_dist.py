@@ -35,6 +35,16 @@ Usage: python tools/check_dist.py [legacy/index.html] [dist]
      (so it runs before first paint)
    - exactly one such script, and it is classic (no src; no type, empty, or text/javascript), not a module
    - dist/index.html (legacy): neither the data-motion attribute nor the motion script
+6. Link previews and search (Story 2.6), on dist/next/index.html and the files in dist:
+   - a non-empty <title> equal to og:title and twitter:title; <meta name="description"> of 1-155 characters,
+     equal to og:description and twitter:description; robots noindex still present (until the cutover)
+   - <link rel="canonical">, og:url, og:image and twitter:image are absolute https://snehaislam.vercel.app URLs
+   - og:type website, og:site_name, og:image:width 1200, og:image:height 630, og:image:alt and
+     twitter:image:alt non-empty, twitter:card summary_large_image
+   - <link rel="icon" href="/favicon.png" sizes="32x32" type="image/png"> and <link rel="apple-touch-icon">
+   - the og:image file exists under dist/og/, is a JPEG of 1200x630 (read from its SOF header) and <=150 KB
+   - dist/favicon.png is a 32x32 PNG, dist/apple-touch-icon.png a 180x180 PNG (IHDR), dist/favicon.ico an ICO
+   - dist/index.html (legacy) has none of these tags (it gets them only at the Story 3.11 cutover)
 
 Exits 0 when everything holds; exits 1 and lists every problem otherwise.
 """
@@ -45,6 +55,7 @@ import re
 import sys
 from collections import Counter
 from dataclasses import dataclass
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -381,8 +392,193 @@ def check_motion(html: str, name: str, *, expected: bool) -> list[str]:
     return problems
 
 
-def check(legacy_html: str, pages: dict[str, str], next_css: dict[str, str | None] | None = None) -> list[str]:
-    """`pages` maps a dist-relative path (see PAGES) to its HTML; `next_css` (href -> CSS text) enables rule 3."""
+SITE = "https://snehaislam.vercel.app"
+OG_SIZE = (1200, 630)
+OG_MAX_BYTES = 150 * 1024
+DESCRIPTION_MAX = 155
+FAVICON_FILES = ("favicon.png", "apple-touch-icon.png", "favicon.ico")
+FAVICON_PNG_SIZES = {"favicon.png": (32, 32), "apple-touch-icon.png": (180, 180)}
+ICO_MAGIC = b"\x00\x00\x01\x00"
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+OG_TEXT = ("og:site_name", "og:title", "og:description", "og:image:alt")
+TWITTER_TEXT = ("twitter:title", "twitter:description", "twitter:image:alt")
+OG_URLS = ("og:url", "og:image", "twitter:image")
+OG_FIXED = {
+    "og:type": "website",
+    "og:image:width": str(OG_SIZE[0]),
+    "og:image:height": str(OG_SIZE[1]),
+    "twitter:card": "summary_large_image",
+}
+# JPEG start-of-frame markers (baseline, progressive, ...); C4, C8 and CC are not frames.
+SOF_MARKERS = {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
+
+
+def png_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a PNG's IHDR chunk (bytes 16-24), or None if `data` is not a PNG."""
+    if len(data) < 24 or data[:8] != PNG_SIGNATURE or data[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+def jpeg_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) from a JPEG's SOF header, or None if `data` is not a JPEG with one."""
+    if data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF:
+            return None
+        marker = data[i + 1]
+        if marker == 0xFF:  # fill byte
+            i += 1
+            continue
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:  # standalone markers
+            i += 2
+            continue
+        length = int.from_bytes(data[i + 2 : i + 4], "big")
+        if marker in SOF_MARKERS:
+            if i + 9 > len(data):
+                return None
+            height = int.from_bytes(data[i + 5 : i + 7], "big")
+            width = int.from_bytes(data[i + 7 : i + 9], "big")
+            return width, height
+        if marker == 0xDA or length < 2:  # start of scan before any frame, or a corrupt length
+            return None
+        i += 2 + length
+    return None
+
+
+def head_meta(page: Page) -> dict[str, list[str]]:
+    """<head> <meta> content values keyed by their name= or property=."""
+    out: dict[str, list[str]] = {}
+    for el in page.find("meta", body=False):
+        key = el.attrs.get("property") or el.attrs.get("name")
+        if key:
+            out.setdefault(key, []).append(el.attrs.get("content") or "")
+    return out
+
+
+def head_links(page: Page, rel: str) -> list[Element]:
+    return [e for e in page.find("link", body=False) if rel in (e.attrs.get("rel") or "").lower().split()]
+
+
+def is_site_url(value: str | None) -> bool:
+    return bool(value) and (value == SITE or value.startswith(SITE + "/"))
+
+
+def check_seo(html: str, dist: Path | None, name: str = NEXT_PAGE) -> list[str]:
+    """Rule 6. `dist` (None in unit tests that only check markup) is where the image and favicon files live."""
+    page = parse(html)
+    problems: list[str] = []
+    meta = head_meta(page)
+
+    def one(key: str) -> str | None:
+        values = meta.get(key, [])
+        if len(values) != 1:
+            problems.append(f'{name}: expected exactly one <meta> "{key}", found {len(values)}')
+            return None
+        if not values[0].strip():
+            problems.append(f'{name}: <meta> "{key}" is empty')
+        return values[0]
+
+    # The parser collects text only for <script>/<style>, so read <title> from the HTML (entities decoded).
+    title_match = re.search(r"<title>(.*?)</title>", html, re.S | re.I)
+    title = unescape(title_match.group(1)).strip() if title_match else ""
+    if not title:
+        problems.append(f"{name}: no non-empty <title>")
+
+    description = one("description")
+    if description is not None and len(description) > DESCRIPTION_MAX:
+        problems.append(f"{name}: meta description is {len(description)} characters (max {DESCRIPTION_MAX})")
+    if "noindex" not in " ".join(meta.get("robots", [])):
+        problems.append(f"{name}: robots noindex is missing (it stays until the cutover)")
+
+    canon = head_links(page, "canonical")
+    if len(canon) != 1:
+        problems.append(f'{name}: expected exactly one <link rel="canonical">, found {len(canon)}')
+    elif not is_site_url(canon[0].attrs.get("href")):
+        problems.append(f"{name}: canonical href {canon[0].attrs.get('href')!r} is not an absolute {SITE} URL")
+
+    values = {key: one(key) for key in OG_TEXT + TWITTER_TEXT + OG_URLS + tuple(OG_FIXED)}
+    for key in OG_URLS:
+        value = values[key]
+        if value is not None and not is_site_url(value):
+            problems.append(f'{name}: <meta> "{key}" {value!r} is not an absolute {SITE} URL')
+    for key, want in OG_FIXED.items():
+        value = values[key]
+        if value is not None and value != want:
+            problems.append(f'{name}: <meta> "{key}" is {value!r}, expected {want!r}')
+
+    for key in ("og:title", "twitter:title"):
+        if title and meta.get(key) and meta[key][0] != title:
+            problems.append(f'{name}: <meta> "{key}" differs from <title>')
+    for key in ("og:description", "twitter:description"):
+        if description and meta.get(key) and meta[key][0] != description:
+            problems.append(f'{name}: <meta> "{key}" differs from the meta description')
+    if canon and meta.get("og:url") and meta["og:url"][0] != canon[0].attrs.get("href"):
+        problems.append(f'{name}: <meta> "og:url" differs from the canonical href')
+    if meta.get("og:image") and meta.get("twitter:image") and meta["og:image"][0] != meta["twitter:image"][0]:
+        problems.append(f'{name}: <meta> "twitter:image" differs from og:image')
+
+    icons = [
+        e for e in head_links(page, "icon")
+        if e.attrs.get("href") == "/favicon.png" and e.attrs.get("sizes") == "32x32" and e.attrs.get("type") == "image/png"
+    ]
+    if not icons:
+        problems.append(f'{name}: no <link rel="icon" href="/favicon.png" sizes="32x32" type="image/png">')
+    touch = head_links(page, "apple-touch-icon")
+    if not touch or touch[0].attrs.get("href") != "/apple-touch-icon.png":
+        problems.append(f'{name}: no <link rel="apple-touch-icon" href="/apple-touch-icon.png">')
+
+    if dist is None:
+        return problems
+    image = meta.get("og:image", [""])[0]
+    if is_site_url(image):
+        rel = image[len(SITE):].lstrip("/")
+        path = dist / rel
+        if not rel.startswith("og/"):
+            problems.append(f"{name}: og:image {image!r} is not under /og/")
+        if not path.is_file():
+            problems.append(f"{name}: og:image file {path} not found in dist")
+        else:
+            data = path.read_bytes()
+            size = jpeg_size(data)
+            if size is None:
+                problems.append(f"{name}: og:image {path} is not a JPEG")
+            elif size != OG_SIZE:
+                problems.append(f"{name}: og:image {path} is {size[0]}x{size[1]}, expected {OG_SIZE[0]}x{OG_SIZE[1]}")
+            if len(data) > OG_MAX_BYTES:
+                problems.append(f"{name}: og:image {path} is {len(data) / 1024:.1f} KB (max {OG_MAX_BYTES // 1024} KB)")
+    for fav in FAVICON_FILES:
+        path = dist / fav
+        if not path.is_file():
+            problems.append(f"{name}: {fav} not found in dist")
+            continue
+        data = path.read_bytes()
+        if fav in FAVICON_PNG_SIZES:
+            size = png_size(data)
+            want = FAVICON_PNG_SIZES[fav]
+            if size is None:
+                problems.append(f"{name}: {fav} is not a PNG")
+            elif size != want:
+                problems.append(f"{name}: {fav} is {size[0]}x{size[1]}, expected {want[0]}x{want[1]}")
+        elif not data.startswith(ICO_MAGIC):
+            problems.append(f"{name}: {fav} is not an ICO file")
+    return problems
+
+
+def check_no_seo(html: str, name: str = "index.html") -> list[str]:
+    """The legacy page keeps its head until the cutover: no description, canonical, OG or Twitter tags."""
+    page = parse(html)
+    found = [k for k in head_meta(page) if k == "description" or k.startswith(("og:", "twitter:"))]
+    found += [f"link rel={r}" for r in ("canonical", "apple-touch-icon") if head_links(page, r)]
+    return [f"{name}: legacy page gained link-preview tags {found}"] if found else []
+
+
+def check(legacy_html: str, pages: dict[str, str], next_css: dict[str, str | None] | None = None,
+          dist: Path | None = None) -> list[str]:
+    """`pages` maps a dist-relative path (see PAGES) to its HTML; `next_css` (href -> CSS text) enables rule 3;
+    `dist` enables rule 6 (link previews and their image files)."""
     problems = check_parity(legacy_html, pages["index.html"]) if "index.html" in pages else []
     for name, html in pages.items():
         problems += check_analytics(html, name)
@@ -391,6 +587,9 @@ def check(legacy_html: str, pages: dict[str, str], next_css: dict[str, str | Non
         problems += check_motion(pages[NEXT_PAGE], NEXT_PAGE, expected=True)
     if "index.html" in pages:
         problems += check_motion(pages["index.html"], "index.html", expected=False)
+        problems += check_no_seo(pages["index.html"])
+    if dist is not None and NEXT_PAGE in pages:
+        problems += check_seo(pages[NEXT_PAGE], dist)
     if next_css is not None and NEXT_PAGE in pages:
         problems += check_next_styles(pages[NEXT_PAGE], next_css)
     return problems
@@ -422,13 +621,13 @@ def main(argv: list[str]) -> int:
         return 2
     pages = {p: (dist / p).read_text(encoding="utf-8") for p in PAGES}
     next_css = read_linked_css(pages[NEXT_PAGE], dist)
-    problems = check(legacy_path.read_text(encoding="utf-8"), pages, next_css)
+    problems = check(legacy_path.read_text(encoding="utf-8"), pages, next_css, dist)
     if problems:
         print(f"FAIL: {len(problems)} problem(s) in {dist}", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         return 1
-    print(f"OK: legacy parity and analytics hold for {', '.join(PAGES)}, and {NEXT_PAGE} styles are self-hosted with .sr-only, and #glance/<h1>, the skip link/landmarks and the motion head script hold, in {dist}")
+    print(f"OK: legacy parity and analytics hold for {', '.join(PAGES)}, and {NEXT_PAGE} styles are self-hosted with .sr-only, and #glance/<h1>, the skip link/landmarks, the motion head script and the link-preview tags and images hold, in {dist}")
     return 0
 
 

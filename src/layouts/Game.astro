@@ -10,17 +10,20 @@
  * stored "on"/"off" wins, else prefers-reduced-motion (reduce -> off), any error -> off.
  */
 import Base from './Base.astro';
+import type { Seo } from '../lib/seo';
 import '../styles/tokens.css';
 import '../styles/fonts.css';
 import '../styles/base.css';
 
 interface Props {
   title: string;
+  /** Link-preview and search tags (Story 2.6), passed through to Base. */
+  seo?: Seo;
 }
 
-const { title } = Astro.props;
+const { title, seo } = Astro.props;
 ---
-<Base title={title} htmlAttrs={{ 'data-motion': 'off' }}>
+<Base title={title} seo={seo} htmlAttrs={{ 'data-motion': 'off' }}>
   <Fragment slot="head">
     <script is:inline>
       (function () {
