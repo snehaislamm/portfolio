@@ -4,6 +4,10 @@
  * Story 2.2: the Glance Card is the first screen. Story 2.3: the Character Card is the second (#character,
  * the section ▶ Start and the keys advance to); the Story 2.1 building-blocks showcase stays below it as
  * #track. Every string comes from content (AD-2).
+ * Story 2.5: landmarks and focus order: skip link -> Glance Card (the only <h1>, outside <main>) -> the HUD
+ * island (<header>) -> <main id="main"> (Character Card + #track). TrackController feeds `glanceInView`.
+ * Both islands use `client:afterpaint` (src/lib/client-after-paint.ts), not `client:load`, to keep React
+ * off the LCP path.
  */
 import { getCollection, getEntry } from 'astro:content';
 import Game from '../layouts/Game.astro';
@@ -13,17 +17,36 @@ import { sortCourses } from '../lib/coursework';
 import Button from '../components/ui/Button.astro';
 import Pill from '../components/ui/Pill.astro';
 import Chip from '../components/ui/Chip.astro';
+import Hud from '../islands/Hud';
+import TrackController from '../islands/TrackController';
 
 const ui = (await getEntry('ui', 'ui'))!.data;
 const profile = (await getEntry('profile', 'profile'))!.data;
 const quest = (await getEntry('quests', 'ai/communitech'))!.data;
 const characterScreen = (await getEntry('stations', 'character'))!.data;
 const courses = sortCourses((await getCollection('coursework')).map((entry) => entry.data));
+
+const { email, linkedin, github, resume } = profile.contact;
+const hudUi = {
+  resume: ui.resume,
+  email: ui.email,
+  linkedin: ui.linkedin,
+  github: ui.github,
+  more: ui.more,
+  motionOn: ui.motionOn,
+  motionOff: ui.motionOff,
+  copied: ui.copied,
+  clipboardFallback: ui.clipboardFallback,
+  opensInNewTab: ui.opensInNewTab,
+};
 ---
 <Game title={ui.gameTitle}>
   <meta slot="head" name="robots" content="noindex">
-  <main>
-    <GlanceCard profile={profile} ui={ui} next="character" />
+  <a class="skip-link" href="#main">{ui.skipToContent}</a>
+  <GlanceCard profile={profile} ui={ui} next="character" />
+  <Hud client:afterpaint name={profile.name} contact={{ email, linkedin, github, resume }} ui={hudUi} />
+  <TrackController client:afterpaint />
+  <main id="main">
     <CharacterCard title={characterScreen.title} profile={profile} courses={courses} ui={ui} />
 
     <div id="track" class="wip">

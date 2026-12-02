@@ -1,0 +1,241 @@
+/*
+ * HUD (Story 2.5), imported by src/islands/Hud.tsx (so it ships only with /next).
+ * Tokens only (AD-8). The .hud-btn rules mirror src/components/ui/Button.astro (its styles are scoped, so
+ * they can't be reused from here). No transitions or animations (AD-7).
+ */
+
+/* ≥600 px the bar sits on top: anchors land below it. */
+@media (min-width: 600px) {
+  html {
+    scroll-padding-top: var(--space-hud-height);
+  }
+}
+
+/* <600 px the bar sits at the bottom: the page ends above it, so nothing readable is covered. */
+@media (max-width: 599px) {
+  body {
+    padding-bottom: calc(var(--space-hud-height) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.hud {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 50;
+  height: calc(var(--space-hud-height) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: var(--space-border) solid var(--color-edge);
+  background: var(--color-panel);
+  color: var(--color-text);
+}
+
+.hud--hidden {
+  visibility: hidden;
+}
+
+.hud__inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  height: 100%;
+  max-width: var(--space-content-max);
+  margin: 0 auto;
+  padding-inline: var(--space-2);
+}
+
+.hud__id {
+  display: none;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.hud__avatar {
+  display: block;
+  flex: none;
+  border: var(--space-border-sm) solid var(--color-edge);
+  background: var(--color-inset);
+  line-height: 0;
+}
+
+.hud__avatar img {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+
+.hud__name {
+  overflow: hidden;
+  font-family: var(--type-button-family);
+  font-weight: var(--type-display-weight);
+  letter-spacing: var(--type-button-letter-spacing);
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hud__controls {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.hud__slot {
+  position: relative;
+  display: flex;
+}
+
+/* Bevelled block button (mirrors Button.astro). */
+.hud-btn {
+  --btn-bg: var(--color-stone);
+  --btn-dark: var(--color-stone-dark);
+  --btn-light: var(--color-stone-light);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-width: var(--space-touch-min);
+  min-height: var(--space-touch-min);
+  padding: var(--space-1) var(--space-2);
+  margin: 0;
+  border: var(--space-border-sm) solid var(--color-edge);
+  border-radius: var(--rounded-none);
+  background: var(--btn-bg);
+  color: var(--color-on-accent);
+  box-shadow:
+    inset calc(-1 * var(--space-bevel)) calc(-1 * var(--space-bevel)) 0 var(--btn-dark),
+    inset var(--space-bevel) var(--space-bevel) 0 var(--btn-light);
+  font-family: var(--type-button-family);
+  font-size: var(--type-button-size);
+  font-weight: var(--type-button-weight);
+  letter-spacing: var(--type-button-letter-spacing);
+  text-transform: var(--type-button-transform);
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hud-btn--gold {
+  --btn-bg: var(--color-gold);
+  --btn-dark: var(--color-gold-dark);
+  --btn-light: var(--color-gold-light);
+}
+
+.hud-btn:active {
+  box-shadow: inset var(--space-bevel) var(--space-bevel) 0 var(--btn-dark);
+  transform: translateY(2px);
+}
+
+.hud-icon,
+.hud .newtab {
+  flex: none;
+}
+
+/* Popovers (More menu, copy fallback): above the bottom bar on mobile, below the top bar from 600 px. */
+.hud-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-2));
+  z-index: 1;
+  padding: var(--space-3);
+  border: var(--space-border) solid var(--color-edge);
+  background: var(--color-panel);
+  box-shadow: var(--space-drop) var(--space-drop) 0 var(--color-edge);
+}
+
+.hud-menu {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 10rem;
+}
+
+.hud-menu__item {
+  width: 100%;
+}
+
+.hud__slot--static {
+  position: static;
+}
+
+/* The copy fallback is placed against the whole bar (its slot is static), so it never overflows 360 px. */
+.hud-fallback {
+  left: var(--space-2);
+  right: var(--space-2);
+}
+
+.hud-fallback__input {
+  width: 100%;
+  min-height: var(--space-touch-min);
+  padding: var(--space-2);
+  border: var(--space-border-sm) solid var(--color-edge);
+  border-radius: var(--rounded-none);
+  background: var(--color-inset);
+  color: var(--color-text);
+  font-family: var(--type-label-family);
+  font-size: var(--type-body-size);
+}
+
+.hud-fallback__hint {
+  margin: var(--space-2) 0 0;
+  color: var(--color-muted);
+  font-family: var(--type-label-family);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  letter-spacing: var(--type-label-letter-spacing);
+}
+
+@media (min-width: 600px) {
+  .hud {
+    top: 0;
+    bottom: auto;
+    height: var(--space-hud-height);
+    padding-bottom: 0;
+    border-top: 0;
+    border-bottom: var(--space-border) solid var(--color-edge);
+  }
+
+  .hud__inner {
+    justify-content: space-between;
+    padding-inline: var(--space-gutter-desktop);
+  }
+
+  .hud__id {
+    display: flex;
+  }
+
+  .hud__controls {
+    flex: none;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+
+  .hud-btn {
+    padding-inline: var(--space-3);
+  }
+
+  .hud-btn--icon {
+    padding-inline: var(--space-2);
+  }
+
+  .hud-pop {
+    top: calc(100% + var(--space-2));
+    bottom: auto;
+  }
+
+  .hud-fallback {
+    left: auto;
+    right: var(--space-gutter-desktop);
+    width: 18rem;
+  }
+}

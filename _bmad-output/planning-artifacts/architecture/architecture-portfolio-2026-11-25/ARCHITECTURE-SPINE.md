@@ -109,7 +109,7 @@ Arrows point from dependency to dependent. Nothing depends on `src/islands`. `sr
 - **Binds:** NFR-2, NFR-3
 - **Prevents:** a framework-heavy bundle and LCP regressions
 - **Rule:**
-  - **Hydration:** only the HUD uses `client:load`. The other islands use `client:idle` or `client:visible`.
+  - **Hydration:** the HUD and TrackController use the custom `client:afterpaint` directive (`src/lib/client-after-paint.ts`: after `load` + paint, idle ≤1 s; amended 2026-11-27, Story 2.5, because `client:load` put React's first load on the LCP path). The other islands use `client:idle` or `client:visible`.
   - **Budget:** total shipped JS is ≤100 KB gzip and first-load transfer is ≤600 KB. Both are enforced by Lighthouse CI budgets.
   - **Dependencies:** a new runtime dependency is allowed only if the budget still passes.
   - **Engines:** no canvas or game engine. Rendering is DOM + SVG + CSS.

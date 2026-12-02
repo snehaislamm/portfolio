@@ -23,6 +23,12 @@ Usage: python tools/check_dist.py [legacy/index.html] [dist]
    - that target is the Character Card (Story 2.3): data-next="character", a <section id="character">
      after #glance and before #track in document order
    - exactly one <h1> on the page
+   - landmarks and focus order (Story 2.5): the first focusable element in <body> is the skip link
+     <a class="skip-link" href="#main">; exactly one <main>, with id="main"; #glance comes before <main>
+     and #character after it; the HUD <header> sits between #glance and <main> and is server-rendered
+     `inert` (hidden until the Glance Card scrolls away)
+   - the islands hydrate: the HUD <header> sits inside an <astro-island client="afterpaint">, and an
+     <astro-island client="afterpaint"> whose component-url names TrackController exists
 5. Motion preference (Story 2.4, AD-7):
    - dist/next/index.html: <html data-motion="off"> (the no-JS default) and an inline <head> <script> that
      reads "fabline:motion" and sets data-motion, placed before every <head> stylesheet <link> and <style>
@@ -69,6 +75,7 @@ class Page(HTMLParser):
         self.elements: list[Element] = []
         self.in_body = False
         self.raw: Element | None = None  # open <script>/<style> collecting text
+        self.ends: list[tuple[str, int]] = []  # (tag, number of elements seen) at each end tag
 
     def _start(self, tag: str, attrs: list[tuple[str, str | None]]) -> Element:
         if tag == "body":
@@ -86,6 +93,7 @@ class Page(HTMLParser):
         self._start(tag, attrs)
 
     def handle_endtag(self, tag: str) -> None:
+        self.ends.append((tag, len(self.elements)))
         if self.raw is not None and tag == self.raw.tag:
             self.raw = None
 
@@ -249,7 +257,77 @@ def check_next_page(html: str, name: str = NEXT_PAGE) -> list[str]:
     h1s = len(page.find("h1"))
     if h1s != 1:
         problems.append(f"{name}: expected exactly one <h1>, found {h1s}")
+    problems += check_landmarks(page, name)
     return problems
+
+
+FOCUSABLE_TAGS = ("button", "input", "select", "textarea", "summary", "iframe")
+
+
+def is_focusable(el: Element) -> bool:
+    """Sequentially focusable by default (or via tabindex >= 0); tabindex="-1" and disabled controls are not."""
+    tabindex = (el.attrs.get("tabindex") or "").strip()
+    if tabindex.lstrip("-").isdigit() and int(tabindex) < 0:
+        return False
+    if "disabled" in el.attrs and el.tag in ("button", "input", "select", "textarea"):
+        return False
+    if el.tag == "input" and (el.attrs.get("type") or "").lower() == "hidden":
+        return False
+    if el.tag == "a":
+        return el.attrs.get("href") is not None
+    return el.tag in FOCUSABLE_TAGS or tabindex.isdigit()
+
+
+def check_landmarks(page: Page, name: str) -> list[str]:
+    problems: list[str] = []
+    els = page.elements
+    first = next((e for e in els if e.in_body and is_focusable(e)), None)
+    classes = ((first.attrs.get("class") or "").split()) if first else []
+    if first is None or first.tag != "a" or "skip-link" not in classes or first.attrs.get("href") != "#main":
+        found = f"<{first.tag} href={first.attrs.get('href')!r}>" if first else "nothing"
+        problems.append(f'{name}: the first focusable element must be <a class="skip-link" href="#main">, found {found}')
+    mains = page.find("main")
+    if len(mains) != 1 or mains[0].attrs.get("id") != "main":
+        problems.append(f'{name}: expected exactly one <main id="main">, found {len(mains)} <main> (ids {[m.attrs.get("id") for m in mains]})')
+        return problems
+    at = {id(e): i for i, e in enumerate(els)}
+    main_at = at[id(mains[0])]
+    glance = [e for e in els if e.attrs.get("id") == "glance"]
+    card = [e for e in els if e.attrs.get("id") == "character"]
+    if glance and at[id(glance[0])] > main_at:
+        problems.append(f"{name}: #glance must come before <main> (outside it)")
+    if card and at[id(card[0])] < main_at:
+        problems.append(f"{name}: #character must be inside <main>, after it opens")
+    headers = [e for e in page.find("header") if glance and at[id(glance[0])] < at[id(e)] < main_at]
+    if not headers:
+        problems.append(f"{name}: no HUD <header> between #glance and <main>")
+    elif "inert" not in headers[0].attrs:
+        problems.append(f"{name}: the HUD <header> must be server-rendered inert (hidden while the Glance Card is in view)")
+    if headers:
+        island = enclosing_island(page, at[id(headers[0])])
+        if island is None:
+            problems.append(f"{name}: the HUD <header> is not inside an <astro-island> (it would never hydrate)")
+        elif island.attrs.get("client") != ISLAND_CLIENT:
+            problems.append(f'{name}: the HUD island must be client="{ISLAND_CLIENT}", found {island.attrs.get("client")!r}')
+    controllers = [e for e in page.find("astro-island") if "TrackController" in (e.attrs.get("component-url") or "")]
+    if not controllers:
+        problems.append(f"{name}: no TrackController <astro-island>")
+    elif controllers[0].attrs.get("client") != ISLAND_CLIENT:
+        problems.append(f'{name}: the TrackController island must be client="{ISLAND_CLIENT}", found {controllers[0].attrs.get("client")!r}')
+    return problems
+
+
+ISLAND_CLIENT = "afterpaint"
+
+
+def enclosing_island(page: Page, index: int) -> Element | None:
+    """The <astro-island> still open at element `index` (islands don't nest on /next), or None."""
+    opened = [i for i, e in enumerate(page.elements[:index]) if e.tag == "astro-island"]
+    if not opened:
+        return None
+    start = opened[-1]
+    closed = any(tag == "astro-island" and start < n <= index for tag, n in page.ends)
+    return None if closed else page.elements[start]
 
 
 MOTION_KEY = "fabline:motion"
@@ -350,7 +428,7 @@ def main(argv: list[str]) -> int:
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
         return 1
-    print(f"OK: legacy parity and analytics hold for {', '.join(PAGES)}, and {NEXT_PAGE} styles are self-hosted with .sr-only, and #glance/<h1> and the motion head script hold, in {dist}")
+    print(f"OK: legacy parity and analytics hold for {', '.join(PAGES)}, and {NEXT_PAGE} styles are self-hosted with .sr-only, and #glance/<h1>, the skip link/landmarks and the motion head script hold, in {dist}")
     return 0
 
 

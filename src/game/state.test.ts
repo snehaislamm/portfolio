@@ -200,3 +200,33 @@ describe('layering (AD-5)', () => {
     }
   });
 });
+
+describe('glanceInView (Story 2.5)', () => {
+  it('starts true (HUD hidden on first paint) and setGlanceInView is its writer', async () => {
+    const { $glanceInView, setGlanceInView } = await import('./state');
+    expect($glanceInView.get()).toBe(true);
+    const seen: boolean[] = [];
+    const unbind = $glanceInView.listen((v) => void seen.push(v));
+    setGlanceInView(false);
+    setGlanceInView(true);
+    unbind();
+    expect(seen).toEqual([false, true]);
+  });
+});
+
+describe('openOverlay (Story 2.5)', () => {
+  it('starts null; openOverlay / closeOverlay are its writers', async () => {
+    const { $openOverlay, openOverlay, closeOverlay } = await import('./state');
+    expect($openOverlay.get()).toBeNull();
+    openOverlay('more');
+    expect($openOverlay.get()).toBe('more');
+    closeOverlay();
+    expect($openOverlay.get()).toBeNull();
+  });
+
+  it('ignores unknown overlay names', async () => {
+    const { $openOverlay, openOverlay } = await import('./state');
+    openOverlay('nope' as never);
+    expect($openOverlay.get()).toBeNull();
+  });
+});
