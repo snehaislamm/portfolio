@@ -1,6 +1,6 @@
 # Handoff: The Fab Line portfolio rebuild
 
-**Updated:** 2026-11-26, at the end of the session that built Stories 1.1–2.1.
+**Updated:** 2026-12-01, after Stories 1.1–2.5 (2.5 waits for its commit and merge).
 **For:** the next Claude Code chat and Sneha.
 **Start here:** read this file, then `_bmad-output/implementation-artifacts/sprint-status.yaml`.
 
@@ -26,7 +26,8 @@ Sneha Islam's portfolio (`snehaislam.vercel.app`, repo `snehaislamm/portfolio`) 
 | **Epics & stories** (9 epics, 42 stories) | `_bmad-output/planning-artifacts/epics.md` |
 | **Sprint tracking** | `_bmad-output/implementation-artifacts/sprint-status.yaml` |
 | Epic contexts | `_bmad-output/implementation-artifacts/epic-1-context.md`, `epic-2-context.md` |
-| Story specs (all `done`) | `spec-1-1-…`, `spec-1-2-ci-quality-gate.md`, `spec-1-3-fact-audit.md`, `spec-1-4-content-json.md`, `spec-2-1-block-biome-tokens.md` |
+| Story specs (all `done`) | `spec-1-1-…` … `spec-1-4-content-json.md`, `spec-2-1-block-biome-tokens.md` … `spec-2-4-motion-preference.md`, `spec-2-5-hud.md` |
+| **React islands + store** | `src/islands/` (`Hud.tsx`, `TrackController.tsx`, `ErrorBoundary.tsx`, `NewTabIcon.tsx`, `hud.css`); store `src/game/state.ts` (AD-5, sole writers); custom hydration directive `src/lib/client-after-paint.ts` (registered in `astro.config.mjs`) |
 | Deferred work | `_bmad-output/implementation-artifacts/deferred-work.md` (Story 1.1's three items were all done in 1.2) |
 | Frozen original site | `legacy/index.html` (never edit) |
 | **Content** (all copy) | `src/content/*.json` (9 collections), schemas in `src/content/schemas.ts`, wired in `src/content.config.ts` |
@@ -81,31 +82,34 @@ npx lhci autorun
 
 ---
 
-## 6. Current status (end of this session)
+## 6. Current status (2026-12-01)
 
-- **Epic 1 — done** (PRs #5–#8): Astro scaffold serving legacy `/`; CI gate on every PR; fact audit; all content in 9 schema-validated JSON collections (17 Quests: 16 done + capstone active).
-- **Epic 2 — in progress.** **Story 2.1 done** (PR #9): tokens, self-hosted fonts, buttons/pills/chips/focus ring, shown in a "Building blocks" section on `/next` (Lighthouse a11y 1.0, perf 0.99).
-- `sprint-status.yaml` is up to date (2.1 `done`). This handoff, the sprint-status update and `docs/sprite/` are **uncommitted**: commit them with Story 2.2.
-- Story 2.1 notes for later:
-  - The done pill says "Completed" (`ui.statusCompleted`); DESIGN shows "✓ DONE". Sneha may change the word in `ui.json`.
-  - The showcase Résumé button opens in the same tab. Story 2.5 (HUD) decides the real Résumé button's behaviour; if it opens a new tab, add a visible notice.
-  - `/next` has no `<h1>` yet; the Glance Card (2.2) should provide it.
-- Optional: **Epic 1 retrospective** (`bmad-retrospective`) was skipped.
+- **Epic 1: done** (PRs #5–#8).
+- **Epic 2: in progress.**
+  - **Stories 2.1–2.4 done and merged:** tokens and building blocks, the Glance Card (the page's only `<h1>`), the Character Card, and motion preference with the game-state store.
+  - **Story 2.5 (HUD): built, reviewed and patched, not committed yet** (branch `story-2-5-hud`, `sprint-status` = `done`). The local gate passed on 2026-12-01: check, 317 tests, build, `check_dist`.
+- **Story 2.5 notes:**
+  - Islands hydrate with **`client:afterpaint`**, not `client:load`. With `client:load`, React pushed `/next` LCP to 2.2–2.5 s, over the 2.0 s gate; with `client:afterpaint` it is 1.81 s. **Any new island should use `client:afterpaint`** unless it must react before first paint.
+  - The HUD avatar is `loading="lazy"` so React doesn't preload it against the LCP portrait.
+  - `TrackController` is the only viewport observer. Epic 7 (Mini-map/progress) extends it; don't add a second one.
+- Optional: the Epic 1 retrospective was skipped.
 
 ---
 
 ## 7. Next steps
 
-1. **Sneha:** create the 2.2 branch (uncommitted files carry over):
+1. **Sneha:** commit, push and merge 2.5:
    ```powershell
+   git add -A
+   git commit -m "Story 2.5: HUD with one-click Résumé and contact"
+   git push -u origin story-2-5-hud
+   # open the PR on github.com, wait for ci, then "Create a merge commit"
    git checkout main
    git pull
-   git checkout -b story-2-2-glance-card
+   git checkout -b story-2-6-link-previews
    ```
-2. **New chat:** say "Read `_bmad-output/HANDOFF.md`, then build story 2.2".
-3. **Story 2.2 — Glance Card** is the largest story in the plan (11 acceptance clauses):
-   - **Content:** portrait, name, class "Nano-Engineer", tagline "from silicon to software", availability, 3 Proof Tiles (**1,200+ · ±2% · 102.6 nm**), ▶ Start and Résumé, ≤30 visible words. All copy already exists in `src/content/profile.json` and `ui.json`.
-   - **Test:** it includes a **5-second test with real people**, which takes calendar time.
-4. **Before launch (3.11):** Performance ≥0.9 and LCP <2 s are hard-gated on the deployed preview. Legacy `/` scores ~0.74 today, so expect tuning on the new page.
+2. **Build Story 2.6, link previews and search:** title, a meta description of 155 characters or less, the canonical `https://snehaislam.vercel.app/`, and OG/Twitter tags. It ends Epic 2.
+3. **Then Epic 3** (3.1 → **3.11 cutover = launch**). Work one story per branch, one after another in the same chat, with lighter checkpoints. Sneha commits and merges between stories.
+4. **Before launch (3.11):** Performance ≥0.9 and LCP <2 s are hard-gated on the deployed preview.
 
-After Epic 2: Epic 3 through the **3.11 cutover** (launch). With 1.1–2.1 done, **17 stories remain to launch** and 37 of 42 overall.
+**Remaining:** 12 stories to launch (2.6 + 3.1–3.11), 32 of 42 overall.
